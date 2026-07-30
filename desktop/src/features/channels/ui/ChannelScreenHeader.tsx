@@ -34,6 +34,8 @@ type ChannelScreenHeaderProps = {
   activeDmPresenceStatus: PresenceStatus | null;
   chromeWrapperRef?: React.Ref<HTMLDivElement>;
   currentPubkey?: string;
+  // flowstart-files: another auxiliary panel owns the right column
+  hasAuxiliaryPanel?: boolean;
   isAddBotOpen?: boolean;
   isJoining?: boolean;
   showHeaderContent?: boolean;
@@ -54,6 +56,7 @@ export function ChannelScreenHeader({
   activeDmPresenceStatus,
   chromeWrapperRef,
   currentPubkey,
+  hasAuxiliaryPanel = false,
   isAddBotOpen,
   isJoining = false,
   onAddBotOpenChange,
@@ -107,7 +110,10 @@ export function ChannelScreenHeader({
       chromeWrapperRef={chromeWrapperRef}
       // flowstart-files: files-pane toggle sits beside the channel actions
       actions={
-        <FlowstartFilesHeaderActions channel={activeChannel}>
+        <FlowstartFilesHeaderActions
+          channel={activeChannel}
+          hasAuxiliaryPanel={hasAuxiliaryPanel}
+        >
           {actions}
         </FlowstartFilesHeaderActions>
       }
