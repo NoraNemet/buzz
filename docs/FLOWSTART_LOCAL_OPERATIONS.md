@@ -27,13 +27,13 @@ Buzz Desktop <-> local Buzz Relay <-> buzz-acp (started in Flowstart-Operations)
                                           <-> hermes-acp
 ```
 
-`flowstart-start-hermes.sh` deliberately starts `buzz-acp` from:
+All Flowstart-managed Hermes sessions use this workspace:
 
 ```text
 /Users/zsoltbaracsy/Documents/Flowstart-Operations
 ```
 
-Buzz passes its harness current directory to ACP `session/new`, so this guarantees that Hermes business sessions work in the documentation workspace rather than in a Buzz source checkout or Omnigent worktree.
+`flowstart-start-hermes.sh` starts `buzz-acp` there. The local Buzz Desktop build also reads `BUZZ_AGENT_WORKDIR`, which Flowstart sets through the user LaunchAgent `eu.flowstart.buzz-agent-workdir`. Buzz validates that override as a real directory, then passes it to ACP `session/new`. This prevents business sessions from landing in a Buzz source checkout, `~/.buzz`, or an Omnigent worktree.
 
 ## Hermes ACP prerequisite
 

@@ -78,34 +78,74 @@ pub use storage::*;
 pub use teams::*;
 pub use types::*;
 
-/// Returns the Buzz nest directory (`~/.buzz`) if it exists as a real
-/// directory (not a symlink), falling back to the user's home directory.
+/// Returns the configured `BUZZ_AGENT_WORKDIR`, then the Buzz nest directory
+/// (`~/.buzz`), falling back to the user's home directory. Every candidate
+/// must be a real directory (not a symlink).
 ///
 /// Used as the default working directory for spawned agent processes.
 /// `ensure_nest()` must be called during app setup before this is first
 /// invoked, so that `~/.buzz` exists and gets cached.
 ///
 /// Cached for the process lifetime via `OnceLock`.
-/// Returns `None` in sandboxed/containerized environments where `$HOME` is
-/// unset or points to a non-existent path; callers fall back to inheriting
-/// the parent's CWD.
+/// Returns `None` in sandboxed/containerized environments where no valid
+/// configured, nest, or home directory exists; callers then inherit the
+/// parent's CWD.
 pub fn default_agent_workdir() -> Option<std::path::PathBuf> {
     use std::sync::OnceLock;
     static WORKDIR: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     WORKDIR
         .get_or_init(|| {
-            // Prefer ~/.buzz if it exists (created by ensure_nest()).
-            // Reject symlinks to prevent redirect attacks — is_dir()
-            // follows symlinks, so check symlink_metadata() first.
-            // Fall back to $HOME for resilience.
-            nest_dir()
-                .filter(|p| is_real_dir(p))
-                .or_else(|| dirs::home_dir().filter(|p| p.is_dir()))
+            resolve_default_agent_workdir(
+                std::env::var_os("BUZZ_AGENT_WORKDIR").map(std::path::PathBuf::from),
+                nest_dir(),
+                dirs::home_dir(),
+            )
         })
         .clone()
+}
+
+fn resolve_default_agent_workdir(
+    configured: Option<std::path::PathBuf>,
+    nest: Option<std::path::PathBuf>,
+    home: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    configured
+        .filter(|path| is_real_dir(path))
+        .or_else(|| nest.filter(|path| is_real_dir(path)))
+        .or_else(|| home.filter(|path| is_real_dir(path)))
 }
 
 /// Returns `true` if `path` is a real directory (not a symlink).
 fn is_real_dir(path: &std::path::Path) -> bool {
     path.symlink_metadata().map(|m| m.is_dir()).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_default_agent_workdir;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn configured_workdir_takes_priority_over_buzz_nest() {
+        let base = std::env::temp_dir().join(format!(
+            "buzz-workdir-test-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock is after Unix epoch")
+                .as_nanos()
+        ));
+        let configured = base.join("configured");
+        let nest = base.join("nest");
+        let home = base.join("home");
+        std::fs::create_dir_all(&configured).expect("create configured directory");
+        std::fs::create_dir_all(&nest).expect("create nest directory");
+        std::fs::create_dir_all(&home).expect("create home directory");
+
+        assert_eq!(
+            resolve_default_agent_workdir(Some(configured.clone()), Some(nest), Some(home),),
+            Some(configured)
+        );
+
+        std::fs::remove_dir_all(base).expect("remove test directories");
+    }
 }
