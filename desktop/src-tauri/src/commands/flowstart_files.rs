@@ -564,6 +564,10 @@ mod tests {
         assert!(dto.content.is_empty());
         assert!(!dto.truncated);
         assert_eq!(dto.bytes, MAX_BINARY_BYTES as u64 + 1);
+        // The third `encoding` variant, checked on the wire while the file
+        // that produces it is already on disk.
+        let json = serde_json::to_value(&dto).expect("serialize");
+        assert_eq!(json["encoding"], "none");
     }
 
     #[test]
@@ -585,6 +589,7 @@ mod tests {
         let names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
         assert_eq!(names, vec!["zed", "A.txt", "b.txt"]);
         assert_eq!(entries[0].kind, "dir");
+        assert_eq!(entries[1].kind, "file");
         assert_eq!(entries[0].size_bytes, None);
         assert_eq!(entries[1].size_bytes, Some(1));
     }
@@ -604,6 +609,12 @@ mod tests {
     // `invoke`, so nothing else checks that these payloads match the TypeScript
     // interfaces. Serde defaults to snake_case; without the `rename_all`
     // attributes every field would arrive as `undefined` in a green test run.
+    //
+    // The string-valued fields are checked against the exact literals the
+    // TypeScript unions accept, not just for presence. `kind`, `encoding`, and
+    // `contentType` are stringly typed on both sides, so a typo in one of them
+    // type-checks in Rust, type-checks in TypeScript, and shows up only as a
+    // viewer that renders a text file as an unopenable binary at runtime.
     #[test]
     fn dir_entry_serializes_camel_case_keys() {
         let json = serde_json::to_value(DirEntryDto {
@@ -621,6 +632,25 @@ mod tests {
             keys,
             vec!["kind", "modifiedMs", "name", "relPath", "sizeBytes"]
         );
+        assert_eq!(object["kind"], "file");
+        assert_eq!(object["name"], "App.tsx");
+        assert_eq!(object["relPath"], "src/App.tsx");
+    }
+
+    /// `kind` is the one `DirEntryDto` field the frontend branches on, and
+    /// `"dir"` is the variant the camel-case test above does not carry.
+    #[test]
+    fn dir_entry_kind_matches_the_typescript_union() {
+        let (_guard, root) = temp_root();
+        std::fs::create_dir(root.join("src")).expect("create dir");
+        std::fs::write(root.join("a.txt"), "a").expect("write");
+
+        let entries = list_dir_at(&root, &root).expect("list");
+        let kinds: Vec<serde_json::Value> = entries
+            .iter()
+            .map(|entry| serde_json::to_value(entry).expect("serialize")["kind"].clone())
+            .collect();
+        assert_eq!(kinds, vec!["dir", "file"]);
     }
 
     #[test]
@@ -648,6 +678,28 @@ mod tests {
                 "truncated"
             ]
         );
+        assert_eq!(object["encoding"], "utf-8");
+        assert_eq!(object["contentType"], "text/plain");
+        assert_eq!(object["relPath"], "a.txt");
+    }
+
+    /// The other two `encoding` variants, read out of real files rather than
+    /// hand-built, so the literals in `read_file_at` are the ones under test.
+    #[test]
+    fn file_content_encodings_match_the_typescript_union() {
+        let (_guard, root) = temp_root();
+
+        let text = root.join("a.txt");
+        std::fs::write(&text, "hi").expect("write");
+        let text_json =
+            serde_json::to_value(read_file_at(&root, &text).expect("read")).expect("serialize");
+        assert_eq!(text_json["encoding"], "utf-8");
+
+        let binary = root.join("a.bin");
+        std::fs::write(&binary, [0xff, 0xfe, 0x00]).expect("write");
+        let binary_json =
+            serde_json::to_value(read_file_at(&root, &binary).expect("read")).expect("serialize");
+        assert_eq!(binary_json["encoding"], "base64");
     }
 
     #[test]
@@ -663,6 +715,24 @@ mod tests {
         let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
         keys.sort_unstable();
         assert_eq!(keys, vec!["exists", "kind", "modifiedMs", "sizeBytes"]);
+        assert_eq!(object["exists"], true);
+        assert_eq!(object["kind"], "file");
+        assert_eq!(object["modifiedMs"], serde_json::Value::Null);
+    }
+
+    /// The chip existence probe rejects anything whose `kind` is not exactly
+    /// `"file"`, so `"dir"` has to survive serialization spelled that way.
+    #[test]
+    fn stat_dir_kind_matches_the_typescript_union() {
+        let json = serde_json::to_value(StatDto {
+            exists: true,
+            kind: Some("dir".to_string()),
+            size_bytes: None,
+            modified_ms: None,
+        })
+        .expect("serialize");
+        assert_eq!(json["kind"], "dir");
+        assert_eq!(json["sizeBytes"], serde_json::Value::Null);
     }
 
     #[test]

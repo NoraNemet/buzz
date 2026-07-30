@@ -81,6 +81,91 @@ async function emitEngineeringMessage(page: Page, content: string) {
   }, content);
 }
 
+async function waitForMockLiveSubscription(page: Page, channelName: string) {
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (name) =>
+          window.__BUZZ_E2E_HAS_MOCK_LIVE_SUBSCRIPTION__?.({
+            channelName: name,
+          }) ?? false,
+        channelName,
+      ),
+    )
+    .toBe(true);
+}
+
+/**
+ * Create a managed agent whose instruction text names a file under the bound
+ * root, add it to `#engineering`, and return its pubkey.
+ *
+ * The agent is the vehicle for reaching a non-interactive markdown surface
+ * *while a channel route is mounted*: its instruction pane is the only one of
+ * the seven `interactive={false}` call sites that renders inside
+ * `/channels/$channelId`, which is what makes the assertion below meaningful
+ * rather than trivially true.
+ */
+async function addAgentWithInstruction(
+  page: Page,
+  channelName: string,
+  agentName: string,
+  systemPrompt: string,
+): Promise<string> {
+  await page.getByTestId(`channel-${channelName}`).click();
+  await expect(page.getByTestId("chat-title")).toHaveText(channelName);
+  const channelId = await page
+    .getByTestId(`channel-${channelName}`)
+    .getAttribute("data-channel-id");
+  if (!channelId) {
+    throw new Error(`Channel ${channelName} is missing a data-channel-id.`);
+  }
+
+  await page.waitForFunction(() =>
+    Boolean(
+      (window as unknown as { __BUZZ_E2E_INVOKE_MOCK_COMMAND__?: unknown })
+        .__BUZZ_E2E_INVOKE_MOCK_COMMAND__,
+    ),
+  );
+
+  return page.evaluate(
+    async ({ id, name, prompt }) => {
+      const invoke = (
+        window as unknown as {
+          __BUZZ_E2E_INVOKE_MOCK_COMMAND__?: (
+            command: string,
+            payload?: Record<string, unknown>,
+          ) => Promise<{ agent?: { pubkey: string } }>;
+        }
+      ).__BUZZ_E2E_INVOKE_MOCK_COMMAND__;
+      if (!invoke) throw new Error("Mock bridge is not installed.");
+
+      const created = await invoke("create_managed_agent", {
+        input: { name, spawnAfterCreate: true, systemPrompt: prompt },
+      });
+      const pubkey = created.agent?.pubkey;
+      if (!pubkey) {
+        throw new Error("Mock managed agent creation did not return a pubkey.");
+      }
+
+      await invoke("add_channel_members", {
+        channelId: id,
+        pubkeys: [pubkey],
+        role: "bot",
+      });
+      await (
+        window as unknown as {
+          __BUZZ_E2E_QUERY_CLIENT__?: {
+            invalidateQueries: () => Promise<void>;
+          };
+        }
+      ).__BUZZ_E2E_QUERY_CLIENT__?.invalidateQueries();
+
+      return pubkey;
+    },
+    { id: channelId, name: agentName, prompt: systemPrompt },
+  );
+}
+
 async function openEngineeringFilesPane(page: Page) {
   await page.goto("/");
   await page.getByTestId("channel-engineering").click();
@@ -160,5 +245,62 @@ test.describe("flowstart-files: channel file viewer", () => {
     await expect(viewer).toBeVisible();
     await expect(viewer).toContainText("app.ts");
     await expect(viewer).toContainText("export const a = 1;");
+  });
+
+  test("a non-interactive markdown surface renders no chip", async ({
+    page,
+  }) => {
+    await seedMockFileSource(page);
+    await seedFolderBinding(page, ENGINEERING_CHANNEL_ID);
+    await installMockBridge(page);
+    await page.goto("/");
+
+    const agentPubkey = await addAgentWithInstruction(
+      page,
+      "engineering",
+      "Files Bot",
+      "Read `src/app.ts` before answering.",
+    );
+
+    await waitForMockLiveSubscription(page, "engineering");
+    await page.evaluate((pubkey) => {
+      (
+        window as unknown as {
+          __BUZZ_E2E_EMIT_MOCK_MESSAGE__?: (input: {
+            channelName: string;
+            content: string;
+            pubkey: string;
+          }) => unknown;
+        }
+      ).__BUZZ_E2E_EMIT_MOCK_MESSAGE__?.({
+        channelName: "engineering",
+        content: "Check `src/app.ts` when you get a chance.",
+        pubkey,
+      });
+    }, agentPubkey);
+
+    // Guards the assertion below against passing vacuously: the same page,
+    // the same channel route, and the same path resolve to a chip in the
+    // timeline, so a chip count of zero in the panel is the `interactive`
+    // gate doing its job rather than a surface that resolved nothing.
+    await expect(page.getByTestId("flowstart-file-chip")).toHaveCount(1);
+
+    await page
+      .getByTestId("message-row")
+      .filter({ hasText: "when you get a chance" })
+      .locator("button")
+      .first()
+      .click();
+    await expect(page.getByTestId("user-profile-panel")).toBeVisible();
+    await page.getByTestId("user-profile-tab-runtime").click();
+    await page.getByTestId("user-profile-agent-instruction-row").click();
+
+    const instructions = page.getByTestId(
+      "user-profile-agent-instructions-view",
+    );
+    await expect(instructions).toContainText("src/app.ts");
+    await expect(instructions.getByTestId("flowstart-file-chip")).toHaveCount(
+      0,
+    );
   });
 });

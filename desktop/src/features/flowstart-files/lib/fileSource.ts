@@ -84,8 +84,14 @@ export function getFileSource(): FileSource {
  * Wire the chip existence cache to the active source.
  *
  * Kept here rather than in the cache so that module stays free of the
- * `FileSource` layer and unit-testable without Tauri. Called once at module
+ * `FileSource` layer and unit-testable without Tauri. Runs once at module
  * load; the cache holds the reference from then on.
+ *
+ * Nothing has to import this module for chips to work: if no probe is
+ * installed by the time one asks, `fileExistenceCache` dynamically imports
+ * this module itself, which runs this statement. The dependency is the
+ * cache's, not a load-order coincidence of whoever happened to pull the files
+ * pane into the same eager graph.
  */
 setFileExistenceProbe(async (root, relPath) => {
   const result = await fileSource.stat({ kind: "local", path: root }, relPath);

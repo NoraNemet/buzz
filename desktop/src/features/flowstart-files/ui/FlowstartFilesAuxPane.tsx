@@ -69,9 +69,21 @@ export function FlowstartFilesAuxPane({
   const { isSinglePanelView, layout, transparentChrome } =
     resolveFilesPaneLayout({ channelType: channel?.channelType, isOverlay });
 
+  const rootKey = binding ? rootKeyOf(binding) : null;
+  const prevRootKeyRef = React.useRef(rootKey);
+  React.useEffect(() => {
+    if (prevRootKeyRef.current === rootKey) return;
+    prevRootKeyRef.current = rootKey;
+    // A relative path only means something under the root it was chosen from.
+    // Unlinking leaves `activeFile` set with no binding, which falls through
+    // to the listing but keeps the stale selection; the next bind would then
+    // land straight in the viewer on a path from the *previous* folder, which
+    // reads as a file-read error rather than as the leftover it is.
+    clearFilesPaneSelection();
+  }, [rootKey]);
+
   const siblings = React.useMemo(() => {
-    if (!binding || activeFile === null) return [];
-    const rootKey = rootKeyOf(binding);
+    if (!binding || rootKey === null || activeFile === null) return [];
 
     if (view === "flat") {
       const flat = queryClient.getQueryData<FlatListingCache>([
@@ -101,7 +113,7 @@ export function FlowstartFilesAuxPane({
     )
       .filter((entry) => entry.kind === "file")
       .map((entry) => entry.relPath);
-  }, [activeFile, binding, queryClient, showHidden, sort, view]);
+  }, [activeFile, binding, queryClient, rootKey, showHidden, sort, view]);
 
   if (!channel || !open) return null;
 

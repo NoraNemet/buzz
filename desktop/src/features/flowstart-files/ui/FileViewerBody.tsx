@@ -2,6 +2,10 @@ import type { ThemedToken } from "shiki";
 import * as React from "react";
 
 import {
+  describeViewerLimits,
+  MAX_VIEWER_LINES,
+} from "@/features/flowstart-files/lib/fileViewerLimits";
+import {
   highlightFile,
   languageForPath,
 } from "@/features/flowstart-files/lib/highlight";
@@ -74,11 +78,29 @@ export function FileViewerBody({
     };
   }, [content.content, language, shikiTheme]);
 
-  const lines = React.useMemo(
+  // Two `<span>`s are emitted per line with no windowing, so the row count is
+  // the viewer's real memory and layout cost. The Rust layer's 2 MB text
+  // ceiling is no help here — 2 MB of JSON or log output is tens of thousands
+  // of lines, which is over a hundred thousand DOM nodes in one synchronous
+  // render — so the row budget is capped independently of the byte budget.
+  const allLines = React.useMemo(
     () => content.content.split("\n"),
     [content.content],
   );
+  const capped = allLines.length > MAX_VIEWER_LINES;
+  const lines = React.useMemo(
+    () => (capped ? allLines.slice(0, MAX_VIEWER_LINES) : allLines),
+    [allLines, capped],
+  );
+  const limitNotice = describeViewerLimits({
+    capped,
+    truncated: content.truncated,
+  });
 
+  // A find-in-file match beyond the row cap has no rendered row to scroll to.
+  // The optional call makes that a no-op rather than a throw; the match
+  // counter still reports it, which is honest — the line is in the file, it
+  // just isn't on screen, and the banner above says why.
   React.useEffect(() => {
     if (activeMatchLine == null) return;
     activeLineRef.current?.scrollIntoView({
@@ -89,9 +111,9 @@ export function FileViewerBody({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto">
-      {content.truncated && (
+      {limitNotice && (
         <div className="sticky top-0 z-10 border-b border-border bg-background/95 px-3 py-1 text-2xs text-muted-foreground">
-          Showing the first 2 MB of this file.
+          {limitNotice}
         </div>
       )}
       <div className="grid grid-cols-[auto_1fr] gap-x-3 px-3 py-2">

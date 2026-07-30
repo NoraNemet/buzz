@@ -26,9 +26,40 @@ async function defaultFileSource(): Promise<FileSource> {
 }
 
 /**
+ * Drop `replaced`'s root from the allowlist if no binding references it any
+ * more, swallowing any failure.
+ *
+ * The check runs against the bindings left standing, so a root two channels
+ * share stays allowlisted. A `forgetRoot` rejection is swallowed: the binding
+ * is already gone from the user's point of view, and a stale allowlist entry
+ * is harmless — the user just keeps a folder they picked themselves reachable.
+ */
+async function forgetOrphanedRoot(
+  replaced: FolderBinding | null,
+  source?: FileSource,
+): Promise<void> {
+  if (replaced?.kind !== "local") return;
+  if (listBoundLocalRoots().includes(replaced.path)) return;
+
+  const activeSource = source ?? (await defaultFileSource());
+  try {
+    await activeSource.forgetRoot(replaced.path);
+  } catch {
+    // Best-effort: an unreachable allowlist is harmless once the binding is gone.
+  }
+}
+
+/**
  * Prompt for a folder and bind it to `channelId`.
  *
  * Returns `null` and changes nothing if the user cancels the picker.
+ *
+ * Rebinding retires the old root exactly as unbinding does. "Choose another
+ * folder…" replaces a binding in place rather than routing through
+ * {@link unbindChannelFolder}, so without this the previous root's last
+ * reference would vanish while it stayed on the Rust allowlist forever —
+ * the one way the code could contradict its own documented invariant that a
+ * root leaves the allowlist when its last binding goes.
  */
 export async function bindChannelFolder(
   channelId: string,
@@ -38,18 +69,15 @@ export async function bindChannelFolder(
   const binding = await activeSource.pickFolder();
   if (!binding) return null;
 
+  const replaced = getChannelBinding(channelId);
   setChannelBinding(channelId, binding);
+  await forgetOrphanedRoot(replaced, activeSource);
   return binding;
 }
 
 /**
  * Remove `channelId`'s binding and drop its root from the allowlist, unless
  * another channel still references it.
- *
- * A root shared by two channels must stay allowlisted, so the check runs
- * *after* the removal, against the bindings left standing. A `forgetRoot`
- * rejection is swallowed: the binding is already gone from the user's point
- * of view, and a stale allowlist entry is harmless.
  */
 export async function unbindChannelFolder(
   channelId: string,
@@ -57,13 +85,5 @@ export async function unbindChannelFolder(
 ): Promise<void> {
   const binding = getChannelBinding(channelId);
   removeChannelBinding(channelId);
-  if (binding?.kind !== "local") return;
-  if (listBoundLocalRoots().includes(binding.path)) return;
-
-  const activeSource = source ?? (await defaultFileSource());
-  try {
-    await activeSource.forgetRoot(binding.path);
-  } catch {
-    // Best-effort: an unreachable allowlist is harmless once the binding is gone.
-  }
+  await forgetOrphanedRoot(binding, source);
 }

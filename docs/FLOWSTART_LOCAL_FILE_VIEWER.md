@@ -47,7 +47,7 @@ Two things live outside it by necessity:
 
 ### Enumerating the whole fork surface
 
-Every hunk this feature has ever added — inside the feature tree, the two
+Every *file* this feature has ever touched — inside the feature tree, the two
 exceptions above, and every upstream wiring point — carries a
 `flowstart-files` marker (either literally in a comment, or in an import path
 containing the string `flowstart-files`). That means one command lists the
@@ -64,28 +64,41 @@ path alias that hides the string. (`desktop/tests/e2e` has to be listed
 explicitly here — it's outside `desktop/src` and `desktop/src-tauri`, and
 this is the only one of this feature's own paths that falls outside both.)
 
-## The seven-file upstream touchpoint inventory
+The guarantee is per *file*, not per hunk, and one hunk shows why the
+distinction matters: `ChannelPane.tsx`'s JSX hunk renders
+`<FlowstartFilesAuxPane channel={…} wrapAux={…} />` with no marker comment,
+and the component name has no hyphen in it, so that hunk alone does not match
+the grep. The file still does, via its import at `ChannelPane.tsx:61`. So the
+grep always finds every file to inspect; locating each edit within a matched
+file may take reading around the marker.
 
-This fork otherwise never touches upstream files. All wiring into upstream
-surfaces happened in exactly **one commit**, `cafb2565d` ("flowstart-files:
-wire into upstream surfaces"), which is the single exception to "write only
-inside the feature tree" and touches exactly seven upstream files, plus one
-new fork-local file (`FlowstartFilesHeaderActions.tsx`, added by that same
-commit but living inside the feature tree). Line counts below are measured
-against `git merge-base main flowstart-files` (the point this fork diverged
-from upstream `main`):
+## The eight-file upstream touchpoint inventory
+
+This fork otherwise never touches upstream files. Nearly all wiring into
+upstream surfaces happened in exactly **one commit**, `cafb2565d`
+("flowstart-files: wire into upstream surfaces"), which touched seven upstream
+files plus one new fork-local file (`FlowstartFilesHeaderActions.tsx`, added
+by that same commit but living inside the feature tree). One later commit,
+"flowstart-files: gate the header toggle on auxiliary pane state", adds the
+eighth upstream file (`ChannelScreen.tsx`) and four more lines to
+`ChannelScreenHeader.tsx`; it is kept as its own commit for the same reason
+`cafb2565d` is one commit — so the fork's upstream surface reverts cleanly.
+
+Line counts below are measured against `git merge-base main flowstart-files`
+(the point this fork diverged from upstream `main`):
 
 | File | Merge-base lines | Current lines | Delta | What changed |
 |---|---:|---:|---:|---|
 | `desktop/src/shared/ui/markdown.tsx` | 2012 | 2011 | −1 | Import + one-line dispatch of the `code` renderer to `InlineCodeOrFileChip` for non-block inline spans |
 | `desktop/src/features/channels/ui/ChannelPane.tsx` | 987 | 990 | +3 | Renders `<FlowstartFilesAuxPane>` as the terminal branch of the auxiliary-pane ternary |
-| `desktop/src/features/channels/ui/ChannelScreenHeader.tsx` | 194 | 200 | +6 | Wraps `actions` in `<FlowstartFilesHeaderActions>` |
+| `desktop/src/features/channels/ui/ChannelScreen.tsx` | 978 | 981 | +3 | Passes `hasAuxiliaryPanel` (already computed there) to `ChannelScreenHeader`, plus its `useMemo` dep |
+| `desktop/src/features/channels/ui/ChannelScreenHeader.tsx` | 194 | 206 | +12 | Wraps `actions` in `<FlowstartFilesHeaderActions>` and threads `hasAuxiliaryPanel` into it |
 | `desktop/src-tauri/src/lib.rs` | 935 | 941 | +6 | Registers the four `flowstart_*` Tauri commands |
 | `desktop/src-tauri/src/commands/mod.rs` | 113 | 117 | +4 | `mod flowstart_files;` + re-export |
 | `desktop/src/features/communities/useCommunityInit.ts` | 287 | 290 | +3 | Calls `resetFlowstartFilesState()` from `resetCommunityState()` |
 | `desktop/playwright.config.ts` | 169 | 171 | +2 | Registers `flowstart-files.spec.ts` in the `smoke` project's `testMatch` |
 
-Plus, added by the same commit but inside the feature tree:
+Plus, added by `cafb2565d` but inside the feature tree:
 `desktop/src/features/flowstart-files/ui/FlowstartFilesHeaderActions.tsx`
 (new file, not a touchpoint on an upstream file).
 
@@ -95,6 +108,7 @@ Verify these numbers stay current with:
 MB=$(git merge-base main flowstart-files)
 for f in desktop/src/shared/ui/markdown.tsx \
          desktop/src/features/channels/ui/ChannelPane.tsx \
+         desktop/src/features/channels/ui/ChannelScreen.tsx \
          desktop/src/features/channels/ui/ChannelScreenHeader.tsx \
          desktop/src-tauri/src/lib.rs \
          desktop/src-tauri/src/commands/mod.rs \
@@ -147,7 +161,9 @@ is not a guaranteed match to what CI runs.)
 
 `ChannelPane.tsx`'s merge-base size (987) was still under the stock cap
 (1000), so its ceiling is the ordinary 1000, not a ratcheted one — it has 10
-lines of headroom, not zero. Only `markdown.tsx` is at the edge.
+lines of headroom, not zero. `ChannelScreen.tsx` (981) has 19, and
+`ChannelScreenHeader.tsx` (206) has hundreds. Only `markdown.tsx` is at the
+edge.
 
 ## Entry points and `data-testid`s
 
@@ -210,25 +226,41 @@ fallback, and the pane itself (`ui/FlowstartFilesAuxPane.tsx`) already
 renders full-width/standalone at that width via
 `lib/filesPaneLayout.ts`'s `resolveFilesPaneLayout`.
 
-Separately (and independently of viewport width), the toggle is also hidden
-for forum channels: `FlowstartFilesHeaderActions` renders its children with
-no button when `channel.channelType === "forum"`, because the aux pane this
-toggle opens is only rendered by `ChannelPane`, never by
-`ForumChannelContent`. See the doc comment on
-`ui/FlowstartFilesHeaderActions.tsx` for why a forum click would otherwise
-silently latch the pane open in the next non-forum channel visited.
+### 3. No header toggle while another auxiliary panel is open
+
+`ChannelPane` renders `FlowstartFilesAuxPane` as the *terminal* branch of its
+auxiliary-pane ternary, so an open thread, agent session, profile panel, or
+channel-management panel suppresses the files pane entirely. The toggle is
+therefore hidden in those states too: `FlowstartFilesHeaderActions` takes a
+`hasAuxiliaryPanel` prop, threaded down from the value `ChannelScreen` already
+computes for its own layout decisions, and renders its children with no button
+when it is true.
+
+The same gate hides the toggle for forum channels, because
+`ChannelScreenHeader` is shared by `ForumChannelContent` and `ChannelPane` but
+only `ChannelPane` renders the aux pane. In both cases the button would
+otherwise be worse than inert: pane `open` is global rather than per channel
+(deliberately, so the pane survives channel switches), so a click with no pane
+to show would appear to do nothing and then silently latch the pane open the
+next time one could render. See the doc comment on
+`ui/FlowstartFilesHeaderActions.tsx`.
+
+The files pane stays reachable in these states through an in-message file chip
+(`openFileInPane`) once the blocking panel is closed.
 
 ## Removing this feature entirely
 
-Because upstream wiring is confined to the single commit `cafb2565d`, removal
-is **one revert plus three deletions** — not a plain single-commit revert,
-because two of the three deleted paths were never part of that commit's diff
-(`flowstart_files.rs` was added by an earlier, separate commit; the e2e spec
-is added by yet another). Skipping either `git rm` leaves an orphaned file
-that the grep above would still surface, defeating the point of this record:
+Upstream wiring is confined to two commits — `cafb2565d` and the later header
+toggle gate — so removal is **two reverts plus three deletions**. It is not a
+plain revert alone, because none of the three deleted paths were part of
+either commit's diff (`flowstart_files.rs` was added by an earlier, separate
+commit; the e2e spec by yet another). Skipping a `git rm` leaves an orphaned
+file that the grep above would still surface, defeating the point of this
+record:
 
 ```bash
-git revert --no-edit cafb2565d
+git log --oneline --grep "flowstart-files: gate the header toggle"   # find the SHA
+git revert --no-edit <that SHA> cafb2565d
 git rm -r desktop/src/features/flowstart-files
 git rm desktop/src-tauri/src/commands/flowstart_files.rs
 git rm desktop/tests/e2e/flowstart-files.spec.ts
@@ -239,6 +271,24 @@ After running this, `grep -rn "flowstart-files" desktop/src desktop/src-tauri
 desktop/tests/e2e desktop/playwright.config.ts` (the enumeration command
 above) must return nothing. If it returns anything, the removal is
 incomplete.
+
+Four things are **intentionally left behind**, and the grep above is scoped so
+it does not flag them:
+
+- **This document.** It is the record of what the feature was and why it was
+  built the way it was; that is worth keeping after the code goes, and it also
+  documents the removal that was just performed.
+- **`docs/superpowers/specs/2026-07-30-flowstart-channel-file-viewer-design.md`
+  and
+  `docs/superpowers/plans/2026-07-30-flowstart-channel-file-viewer-plan.md`.**
+  Historical design and plan records, kept for the same reason.
+- **`scripts/flowstart-build-desktop.sh`.** Its change here only allows
+  desktop builds from `flowstart-*` feature branches; that is fork build
+  policy, not part of this feature, and other fork branches rely on it.
+- **`flowstart-file-roots.json` in the app data directory.** A user-local
+  file, not a repo file — nothing in a `git rm` reaches it. It holds only
+  folders the user picked themselves, so leaving it is harmless; delete it by
+  hand if the allowlist itself matters.
 
 ## Testing
 
@@ -277,7 +327,17 @@ pnpm check:file-sizes
 pnpm check:px-text
 ```
 
-For any change that also touches one of the seven upstream files (which
-should only ever happen again in a deliberate, reviewed wiring commit like
-`cafb2565d`), re-run the line-count table above and update it in this
-document.
+Rust-side changes additionally need, from the repo root after
+`. ./bin/activate-hermit`:
+
+```bash
+cargo fmt --manifest-path desktop/src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path desktop/src-tauri/Cargo.toml flowstart_files
+```
+
+For any change that also touches one of the eight upstream files (which should
+only ever happen again in a deliberate, reviewed wiring commit like
+`cafb2565d`, kept separate from feature-tree work), re-run the line-count
+table above, update it in this document, and add those files to the `biome
+check` and Playwright commands above.

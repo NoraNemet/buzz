@@ -19,7 +19,9 @@ import * as React from "react";
  *   Tauri IPC channel.
  *
  * The probe is injected rather than imported so this module stays free of the
- * `FileSource` layer and testable without Tauri.
+ * `FileSource` layer and testable without Tauri. When nothing has injected one
+ * by the time a chip asks, this module reaches for `lib/fileSource` itself
+ * through a dynamic `import()` — see {@link resolveProbe}.
  */
 export type ExistenceProbe = (
   root: string,
@@ -44,6 +46,8 @@ const inFlight = new Map<string, Promise<boolean>>();
 const waiting: Array<() => void> = [];
 
 let probe: ExistenceProbe | null = null;
+let probeInstalled = false;
+let probeLoad: Promise<void> | null = null;
 let activeProbes = 0;
 
 function cacheKey(root: string, relPath: string): string {
@@ -84,12 +88,41 @@ function releaseSlot(): void {
 /**
  * Install the function used to probe the filesystem.
  *
- * Called once by the `FileSource` layer at startup, and by tests with a fake.
+ * Called by the `FileSource` layer when it loads, and by tests with a fake.
  * Passing `null` disables probing: every request resolves `false` without
- * caching, so a later real probe still gets a chance.
+ * caching, so a later real probe still gets a chance. Either way the choice is
+ * now explicit, so {@link resolveProbe} stops reaching for `lib/fileSource`.
  */
 export function setFileExistenceProbe(next: ExistenceProbe | null): void {
   probe = next;
+  probeInstalled = true;
+}
+
+/**
+ * The active probe, loading `lib/fileSource` on first use if nothing has
+ * installed one yet.
+ *
+ * Chips reach this module through `FilePathChip`, which imports the path
+ * resolution, eligibility, and cache modules — never `lib/fileSource`. Before
+ * this, chips worked only because `ChannelPane` happened to pull the files
+ * pane, and through it `lib/fileSource`, into the same eager module graph. Put
+ * either behind `React.lazy` and every chip would silently render as plain
+ * code: with no probe, `requestFileExistence` answers `false` and caches
+ * nothing, so `useFileExists` never settles and no error is ever raised.
+ *
+ * The import is dynamic for the reason `lib/bindingActions.ts` gives: reading
+ * `import.meta.env` at module load throws under the plain node test runner
+ * this feature's `.test.mjs` files use. Deferring it to call time keeps that
+ * load in the browser only — and every test installs a fake first, so this
+ * path never runs there.
+ */
+function resolveProbe(): Promise<ExistenceProbe | null> {
+  if (probeInstalled) return Promise.resolve(probe);
+  probeLoad ??= import("@/features/flowstart-files/lib/fileSource").then(
+    () => undefined,
+    () => undefined,
+  );
+  return probeLoad.then(() => probe);
 }
 
 /** Cached answer for a path, or `undefined` when it has not been probed. */
@@ -99,6 +132,21 @@ export function getCachedFileExistence(
 ): boolean | undefined {
   if (!root || !relPath) return undefined;
   return results.get(cacheKey(root, relPath));
+}
+
+/** Run one probe under the concurrency cap. */
+function runProbe(
+  activeProbe: ExistenceProbe,
+  root: string,
+  relPath: string,
+): Promise<boolean> {
+  return acquireSlot()
+    .then(() => activeProbe(root, relPath))
+    .catch(() => false)
+    .then((exists) => {
+      releaseSlot();
+      return exists;
+    });
 }
 
 /**
@@ -119,15 +167,16 @@ export function requestFileExistence(
   const pending = inFlight.get(key);
   if (pending) return pending;
 
-  const currentProbe = probe;
-  if (!currentProbe) return Promise.resolve(false);
-
-  const request = acquireSlot()
-    .then(() => currentProbe(root, relPath))
-    .catch(() => false)
+  const request = resolveProbe()
+    .then((activeProbe) =>
+      activeProbe === null ? null : runProbe(activeProbe, root, relPath),
+    )
     .then((exists) => {
-      releaseSlot();
       inFlight.delete(key);
+      // `null` means there is no probe at all. Answer `false` so the chip
+      // stays inert, but cache nothing — a probe installed later still gets
+      // its chance at this path.
+      if (exists === null) return false;
       if (results.size >= MAX_CACHE_ENTRIES) results.clear();
       results.set(key, exists);
       notify();

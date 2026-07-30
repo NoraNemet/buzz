@@ -20,7 +20,15 @@ import {
  * `languageForPath` has a test file.
  */
 
-const MAX_HIGHLIGHT_LINES = 5000;
+/**
+ * Lines past which a file is neither highlighted nor rendered.
+ *
+ * Doubles as the file viewer's row budget. The Rust layer truncates text at
+ * 2 MB, which is still tens of thousands of lines — two DOM nodes each — so
+ * something has to bound the row count as well as the tokenizer, and one
+ * number keeps the two from disagreeing about what "too big" means.
+ */
+export const MAX_HIGHLIGHT_LINES = 5000;
 const MAX_CACHE_ENTRIES = 50;
 
 let highlighter: HighlighterGeneric<BundledLanguage, BundledTheme> | null =

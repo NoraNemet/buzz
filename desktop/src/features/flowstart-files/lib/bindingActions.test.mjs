@@ -94,6 +94,75 @@ test("bindChannelFolder writes the binding on a successful pick", async () => {
   assert.deepEqual(getChannelBinding("chan-1"), binding);
 });
 
+test("bindChannelFolder forgets the root it replaced", async () => {
+  useCommunity();
+  setChannelBinding("chan-1", { kind: "local", path: "/root/old" });
+  const source = fakeSource({
+    pickResult: { kind: "local", path: "/root/new" },
+  });
+
+  await bindChannelFolder("chan-1", source);
+
+  assert.deepEqual(getChannelBinding("chan-1"), {
+    kind: "local",
+    path: "/root/new",
+  });
+  assert.deepEqual(source.forgetRootCalls, ["/root/old"]);
+});
+
+test("bindChannelFolder keeps a replaced root another channel still uses", async () => {
+  useCommunity();
+  setChannelBinding("chan-1", { kind: "local", path: "/root/shared" });
+  setChannelBinding("chan-2", { kind: "local", path: "/root/shared" });
+  const source = fakeSource({
+    pickResult: { kind: "local", path: "/root/new" },
+  });
+
+  await bindChannelFolder("chan-1", source);
+
+  assert.deepEqual(getChannelBinding("chan-2"), {
+    kind: "local",
+    path: "/root/shared",
+  });
+  assert.deepEqual(source.forgetRootCalls, []);
+});
+
+test("bindChannelFolder rebinding the same folder keeps its root", async () => {
+  useCommunity();
+  setChannelBinding("chan-1", { kind: "local", path: "/root/proj" });
+  const source = fakeSource({
+    pickResult: { kind: "local", path: "/root/proj" },
+  });
+
+  await bindChannelFolder("chan-1", source);
+
+  assert.deepEqual(source.forgetRootCalls, []);
+});
+
+test("bindChannelFolder forgets nothing when the channel was unbound", async () => {
+  useCommunity();
+  const source = fakeSource({
+    pickResult: { kind: "local", path: "/root/first" },
+  });
+
+  await bindChannelFolder("chan-1", source);
+
+  assert.deepEqual(source.forgetRootCalls, []);
+});
+
+test("a cancelled picker leaves the existing binding and its root alone", async () => {
+  useCommunity();
+  setChannelBinding("chan-1", { kind: "local", path: "/root/keep" });
+  const source = fakeSource({ pickResult: null });
+
+  assert.equal(await bindChannelFolder("chan-1", source), null);
+  assert.deepEqual(getChannelBinding("chan-1"), {
+    kind: "local",
+    path: "/root/keep",
+  });
+  assert.deepEqual(source.forgetRootCalls, []);
+});
+
 test("unbindChannelFolder does not forget a root still used by another channel", async () => {
   useCommunity();
   setChannelBinding("chan-1", { kind: "local", path: "/root/shared" });

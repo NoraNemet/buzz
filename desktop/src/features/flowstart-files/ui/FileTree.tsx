@@ -296,6 +296,14 @@ export function FileTree({
       ref={containerRef}
       role="tree"
     >
+      {/* An empty *unfiltered* root is `ChannelFilesPanel`'s "empty" body */}
+      {/* state, so this only ever speaks for the filter box — which would */}
+      {/* otherwise blank the pane with no hint of why. */}
+      {query !== "" && visibleRows.length === 0 && (
+        <p className="px-2 py-1 text-2xs text-muted-foreground">
+          No files match “{query}”
+        </p>
+      )}
       {visibleRows.map((row) =>
         row.kind === "status" ? (
           <div

@@ -129,6 +129,13 @@ export function FlatFileList({
             : "Unknown error"}
         </p>
       )}
+      {/* Without this the filter box looks broken rather than merely empty: */}
+      {/* the body goes blank with no indication a filter caused it. */}
+      {flatQuery.data && query !== "" && rows.length === 0 && (
+        <p className="px-2 py-1 text-2xs text-muted-foreground">
+          No files match “{query}”
+        </p>
+      )}
       {rows.map((entry) => (
         // biome-ignore lint/a11y/useSemanticElements: parent is a role="list" div, not a real <ul> — see comment above.
         <div key={entry.relPath} role="listitem">
@@ -139,9 +146,12 @@ export function FlatFileList({
           />
         </div>
       ))}
-      {flatQuery.data?.truncated && (
+      {/* The cap applies to the walk, which happens before the filter — so */}
+      {/* while a filter is active this footer would sit under a handful of */}
+      {/* rows claiming 2000 of them, which is worse than saying nothing. */}
+      {flatQuery.data?.truncated && query === "" && (
         <p className="px-2 py-1 text-2xs text-muted-foreground">
-          Showing first 2000 files
+          Showing first {ENTRY_CAP} files
         </p>
       )}
     </div>
