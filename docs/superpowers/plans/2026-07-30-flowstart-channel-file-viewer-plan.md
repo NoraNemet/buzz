@@ -534,7 +534,7 @@ panel populates rather than issuing a second listing.
 titled `flowstart-files: wire into upstream surfaces`.
 
 Every edit carries a `// flowstart-files:` marker comment so
-`grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/playwright.config.ts`
+`grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/tests/e2e desktop/playwright.config.ts`
 enumerates the whole fork surface forever.
 
 ### The line-count ratchet — read before editing

@@ -327,7 +327,10 @@ this section rejects the +6 version for.
 ### Three rules that keep it removable
 
 1. **Every upstream edit carries a `// flowstart-files:` marker comment.**
-   `grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/playwright.config.ts`
+   `grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/tests/e2e desktop/playwright.config.ts`
+   (an earlier revision of this command omitted `desktop/tests/e2e`, where the
+   Playwright spec lives — so it silently failed to enumerate one of the very
+   paths this design lists as fork-local)
    enumerates the entire fork surface at any point in the future.
 2. **All seven upstream edits land in exactly one commit**, titled
    `flowstart-files: wire into upstream surfaces`, applied *after* the fork-local
