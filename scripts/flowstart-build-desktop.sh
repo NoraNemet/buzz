@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Build and install the local Flowstart Buzz Desktop app.
 # The app bundle carries the Flowstart-only onboarding customization; this
-# script keeps the installed GUI synchronized with flowstart-local.
+# script keeps the installed GUI synchronized with the checked-out
+# flowstart-* branch, so feature branches can be installed and tried out
+# before they are folded back into flowstart-local.
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-if [[ "$(git branch --show-current)" != "flowstart-local" ]]; then
-  echo "Refusing to build from a branch other than flowstart-local." >&2
+branch="$(git branch --show-current)"
+# Any flowstart-* branch is buildable; upstream branches and detached HEAD
+# (empty string) are not, so a stray build can never install upstream main.
+if [[ "$branch" != flowstart-* ]]; then
+  echo "Refusing to build from '${branch:-detached HEAD}'. Switch to flowstart-local or a flowstart-* feature branch." >&2
   exit 2
 fi
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -57,4 +62,4 @@ codesign --force --deep --sign - /Applications/Buzz.app
 codesign --verify --deep --strict /Applications/Buzz.app
 open -a /Applications/Buzz.app
 
-echo "Installed local Flowstart Buzz Desktop from flowstart-local."
+echo "Installed local Flowstart Buzz Desktop from $branch."
