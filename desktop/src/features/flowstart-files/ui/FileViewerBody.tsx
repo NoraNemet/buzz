@@ -11,6 +11,14 @@ import { resolveShikiThemeName } from "@/shared/theme/theme-loader";
 import { useTheme } from "@/shared/theme/ThemeProvider";
 
 export type FileViewerBodyProps = {
+  /**
+   * Line index (0-based) to highlight and scroll into view.
+   *
+   * Drives the viewer's find-in-file bar. Matching happens at line
+   * granularity in the caller rather than by character offset here, so this
+   * component never has to split a token's `<span>` mid-match.
+   */
+  activeMatchLine?: number | null;
   content: FileContent;
   wrap: boolean;
 };
@@ -40,9 +48,11 @@ function renderLine(
  * one line count, no per-row wrapper needed.
  */
 export function FileViewerBody({
+  activeMatchLine,
   content,
   wrap,
 }: FileViewerBodyProps): React.ReactElement {
+  const activeLineRef = React.useRef<HTMLSpanElement | null>(null);
   const { themeName } = useTheme();
   const shikiTheme = resolveShikiThemeName(themeName);
   const language = React.useMemo(
@@ -69,6 +79,14 @@ export function FileViewerBody({
     [content.content],
   );
 
+  React.useEffect(() => {
+    if (activeMatchLine == null) return;
+    activeLineRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [activeMatchLine]);
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto">
       {content.truncated && (
@@ -77,22 +95,27 @@ export function FileViewerBody({
         </div>
       )}
       <div className="grid grid-cols-[auto_1fr] gap-x-3 px-3 py-2">
-        {lines.map((line, lineIdx) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: lines are positional and never reordered
-          <React.Fragment key={lineIdx}>
-            <span className="select-none text-right text-2xs tabular-nums text-muted-foreground">
-              {lineIdx + 1}
-            </span>
-            <span
-              className={cn(
-                "font-mono text-sm",
-                wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-              )}
-            >
-              {renderLine(line, tokens?.[lineIdx])}
-            </span>
-          </React.Fragment>
-        ))}
+        {lines.map((line, lineIdx) => {
+          const isActiveMatch = activeMatchLine === lineIdx;
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: lines are positional and never reordered
+            <React.Fragment key={lineIdx}>
+              <span className="select-none text-right text-2xs tabular-nums text-muted-foreground">
+                {lineIdx + 1}
+              </span>
+              <span
+                className={cn(
+                  "font-mono text-sm",
+                  wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+                  isActiveMatch && "rounded-sm bg-accent/60",
+                )}
+                ref={isActiveMatch ? activeLineRef : undefined}
+              >
+                {renderLine(line, tokens?.[lineIdx])}
+              </span>
+            </React.Fragment>
+          );
+        })}
       </div>
     </div>
   );
