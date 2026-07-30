@@ -1,0 +1,58 @@
+# Flowstart local Buzz operating model
+
+This checkout deliberately separates upstream Buzz from Flowstart-only setup.
+
+## Branch policy
+
+- `main` is an untouched local mirror of `origin/main`.
+- `flowstart-local` contains every local script, documentation file, or integration adjustment.
+- Do not commit Flowstart changes on `main`.
+- Do not push Flowstart local changes to the `origin` remote.
+
+Use this update sequence only from a clean `flowstart-local` branch:
+
+```bash
+./scripts/flowstart-upgrade.sh
+```
+
+The script fetches `origin/main` and rebases `flowstart-local` on it. If a conflict occurs, resolve it on `flowstart-local`, verify the change, then continue with `git rebase --continue`; `git rebase --abort` returns to the pre-upgrade local state.
+
+## Hermes-in-Buzz topology
+
+```text
+Buzz Desktop <-> local Buzz Relay <-> buzz-acp (started in Flowstart-Operations)
+                                          <-> hermes-acp
+```
+
+`flowstart-start-hermes.sh` deliberately starts `buzz-acp` from:
+
+```text
+/Users/zsoltbaracsy/Documents/Flowstart-Operations
+```
+
+Buzz passes its harness current directory to ACP `session/new`, so this guarantees that Hermes business sessions work in the documentation workspace rather than in a Buzz source checkout or Omnigent worktree.
+
+## Local secret boundary
+
+The ACP harness identity and owner key gate belong in:
+
+```text
+~/.config/flowstart-buzz/hermes-agent.env
+```
+
+This file must be mode `0600`, must not be copied into the repository, and should contain only:
+
+```bash
+BUZZ_PRIVATE_KEY=<Buzz agent private key>
+BUZZ_AGENT_OWNER=<your Buzz desktop public key>
+# Optional for non-default relay:
+# BUZZ_RELAY_URL=ws://localhost:3000
+```
+
+After the local relay and Buzz desktop identity exist, add Hermes's agent identity to the intended channels and run:
+
+```bash
+./scripts/flowstart-start-hermes.sh
+```
+
+The default is `owner-only` replies. Do not change this to `anyone` outside a narrowly scoped smoke test.
