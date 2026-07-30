@@ -32,6 +32,20 @@ Buzz Desktop <-> local Buzz Relay <-> buzz-acp (started in Flowstart-Operations)
 
 Buzz passes its harness current directory to ACP `session/new`, so this guarantees that Hermes business sessions work in the documentation workspace rather than in a Buzz source checkout or Omnigent worktree.
 
+## Hermes ACP prerequisite
+
+The Hermes virtual environment must include its declared ACP extra. Verify it before starting the harness:
+
+```bash
+/Users/zsoltbaracsy/Coding/hermes-agent/.venv/bin/hermes-acp --check
+```
+
+If the command reports `ModuleNotFoundError: No module named 'acp'`, install the version pinned by Hermes's `pyproject.toml` into the same environment:
+
+```bash
+/Users/zsoltbaracsy/Coding/hermes-agent/.venv/bin/pip3 install 'agent-client-protocol==0.9.0'
+```
+
 ## Local secret boundary
 
 The ACP harness identity and owner key gate belong in:
