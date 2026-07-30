@@ -35,7 +35,7 @@ All Flowstart-managed Hermes sessions use this workspace:
 
 **Preferred operating path:** select **Hermes Agent** in Buzz Desktop. Buzz then manages its own `buzz-acp → hermes-acp` bridge; Hermes remains the sole reasoning/tool/memory runtime.
 
-The local Buzz Desktop build reads `BUZZ_AGENT_WORKDIR`, which Flowstart sets through the user LaunchAgent `eu.flowstart.buzz-agent-workdir`. Buzz validates that override as a real directory, then passes it to ACP `session/new`. This prevents business sessions from landing in a Buzz source checkout, `~/.buzz`, or an Omnigent worktree.
+The local Buzz Desktop build reads `BUZZ_AGENT_WORKDIR`, which Flowstart sets through the user LaunchAgent `eu.flowstart.buzz-agent-workdir`. The same LaunchAgent must prepend `/Users/zsoltbaracsy/Coding/hermes-agent/.venv/bin` to the GUI-visible `PATH`; Finder/LaunchServices applications do not inherit the interactive shell's PATH. Buzz validates the workspace override as a real directory, resolves `hermes-acp` from that GUI PATH, and passes the workspace to ACP `session/new`. This prevents business sessions from landing in a Buzz source checkout, `~/.buzz`, or an Omnigent worktree.
 
 `flowstart-start-hermes.sh` remains a direct harness smoke/recovery command. Do not run it concurrently with a Desktop-managed Hermes agent, or it will create a second Hermes/Buzz identity.
 
