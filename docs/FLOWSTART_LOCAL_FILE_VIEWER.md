@@ -80,7 +80,7 @@ upstream surfaces happened in exactly **one commit**, `cafb2565d`
 files plus one new fork-local file (`FlowstartFilesHeaderActions.tsx`, added
 by that same commit but living inside the feature tree). One later commit,
 "flowstart-files: gate the header toggle on auxiliary pane state", adds the
-eighth upstream file (`ChannelScreen.tsx`) and four more lines to
+eighth upstream file (`ChannelScreen.tsx`) and six more lines to
 `ChannelScreenHeader.tsx`; it is kept as its own commit for the same reason
 `cafb2565d` is one commit — so the fork's upstream surface reverts cleanly.
 
