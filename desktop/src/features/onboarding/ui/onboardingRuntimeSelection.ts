@@ -1,6 +1,7 @@
 import type { AcpRuntimeCatalogEntry } from "@/shared/api/types";
 
 export const ONBOARDING_RUNTIME_ORDER = [
+  "hermes",
   "claude",
   "codex",
   "goose",
