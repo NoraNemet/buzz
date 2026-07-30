@@ -12,13 +12,17 @@ import {
   type FileSource,
   rootKeyOf,
 } from "@/features/flowstart-files/lib/fileSourceTypes";
-import { useFilesPanePreferences } from "@/features/flowstart-files/lib/filesPanePreferences";
+import type { FilesPaneSort } from "@/features/flowstart-files/lib/filesPanePreferences";
 import { FileRow } from "@/features/flowstart-files/ui/FileRow";
 
 export type FlatFileListProps = {
   binding: FolderBinding;
   onSelect: (relPath: string) => void;
+  /** Case-insensitive substring match against each entry's name. */
+  query: string;
   selectedPath: string | null;
+  showHidden: boolean;
+  sort: FilesPaneSort;
 };
 
 const ENTRY_CAP = 2000;
@@ -85,32 +89,44 @@ async function collectFiles(
 export function FlatFileList({
   binding,
   onSelect,
+  query,
   selectedPath,
+  showHidden,
+  sort,
 }: FlatFileListProps): React.ReactElement {
-  const { showHidden, sort } = useFilesPanePreferences();
   const rootKey = rootKeyOf(binding);
 
-  const query = useQuery({
+  const flatQuery = useQuery({
     queryFn: () =>
       collectFiles(getFileSource(), binding, showHidden, ENTRY_CAP),
     queryKey: ["flowstart-files", "flat", rootKey, showHidden],
   });
 
-  const rows = React.useMemo(
-    () => (query.data ? buildFlatFileRows(query.data.entries, sort) : []),
-    [query.data, sort],
-  );
+  const rows = React.useMemo(() => {
+    if (!flatQuery.data) return [];
+    // Hidden-path filtering already happened during the walk (see
+    // `collectFiles`); this pass only narrows by the search box, matched
+    // against the same bare `name` field `FileTree` filters on, before
+    // `buildFlatFileRows` relabels it to the full `relPath` for display.
+    const matching = filterDirEntries(flatQuery.data.entries, {
+      query,
+      showHidden: true,
+    });
+    return buildFlatFileRows(matching, sort);
+  }, [flatQuery.data, query, sort]);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: role+data-testid stay on one element for the e2e suite; loading/error/footer rows aren't list items, so a real <ul> can't hold them.
     <div data-testid="flowstart-files-list" role="list">
-      {query.isLoading && (
+      {flatQuery.isLoading && (
         <p className="px-2 py-1 text-2xs text-muted-foreground">Loading…</p>
       )}
-      {query.isError && (
+      {flatQuery.isError && (
         <p className="px-2 py-1 text-2xs text-destructive">
           Failed to load:{" "}
-          {query.error instanceof Error ? query.error.message : "Unknown error"}
+          {flatQuery.error instanceof Error
+            ? flatQuery.error.message
+            : "Unknown error"}
         </p>
       )}
       {rows.map((entry) => (
@@ -123,7 +139,7 @@ export function FlatFileList({
           />
         </div>
       ))}
-      {query.data?.truncated && (
+      {flatQuery.data?.truncated && (
         <p className="px-2 py-1 text-2xs text-muted-foreground">
           Showing first 2000 files
         </p>

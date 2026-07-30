@@ -11,10 +11,7 @@ import {
   type DirEntry,
   rootKeyOf,
 } from "@/features/flowstart-files/lib/fileSourceTypes";
-import {
-  type FilesPaneSort,
-  useFilesPanePreferences,
-} from "@/features/flowstart-files/lib/filesPanePreferences";
+import type { FilesPaneSort } from "@/features/flowstart-files/lib/filesPanePreferences";
 import { parentDirOf } from "@/features/flowstart-files/lib/pathResolution";
 import {
   FILE_ROW_BASE_PAD_PX,
@@ -26,7 +23,11 @@ import { cn } from "@/shared/lib/cn";
 export type FileTreeProps = {
   binding: FolderBinding;
   onSelect: (relPath: string) => void;
+  /** Case-insensitive substring match against each entry's name. */
+  query: string;
   selectedPath: string | null;
+  showHidden: boolean;
+  sort: FilesPaneSort;
 };
 
 type DirQueryState = {
@@ -71,6 +72,7 @@ function collectVisibleRows(
   expandedPaths: Set<string>,
   sort: FilesPaneSort,
   showHidden: boolean,
+  query: string,
   relPath: string,
   depth: number,
 ): VisibleRow[] {
@@ -91,7 +93,7 @@ function collectVisibleRows(
   }
 
   const visible = sortDirEntries(
-    filterDirEntries(state.data ?? [], { query: "", showHidden }),
+    filterDirEntries(state.data ?? [], { query, showHidden }),
     sort,
   );
 
@@ -112,6 +114,7 @@ function collectVisibleRows(
           expandedPaths,
           sort,
           showHidden,
+          query,
           entry.relPath,
           depth + 1,
         ),
@@ -128,15 +131,18 @@ function collectVisibleRows(
  * React Query entry, keyed off `rootKeyOf(binding)` so a rebind to a
  * different folder never serves stale data from the last one. Which
  * directories are open is local component state, not a persisted
- * preference — that's a property of this browsing session, unlike `sort` and
- * `showHidden`, which come from the device-level `useFilesPanePreferences()`.
+ * preference — that's a property of this browsing session, unlike `sort`,
+ * `showHidden`, and `query`, which the caller owns and passes down so this
+ * component never needs its own read of the preferences store.
  */
 export function FileTree({
   binding,
   onSelect,
+  query,
   selectedPath,
+  showHidden,
+  sort,
 }: FileTreeProps): React.ReactElement {
-  const { showHidden, sort } = useFilesPanePreferences();
   const [expandedPaths, setExpandedPaths] = React.useState<Set<string>>(
     () => new Set(),
   );
@@ -167,20 +173,29 @@ export function FileTree({
   const dirStates = React.useMemo(() => {
     const map = new Map<string, DirQueryState>();
     dirPaths.forEach((relPath, index) => {
-      const query = queries[index];
+      const dirQuery = queries[index];
       map.set(relPath, {
-        data: query?.data,
-        error: query?.error instanceof Error ? query.error : null,
-        isError: query?.isError ?? false,
-        isLoading: query?.isLoading ?? false,
+        data: dirQuery?.data,
+        error: dirQuery?.error instanceof Error ? dirQuery.error : null,
+        isError: dirQuery?.isError ?? false,
+        isLoading: dirQuery?.isLoading ?? false,
       });
     });
     return map;
   }, [dirPaths, queries]);
 
   const visibleRows = React.useMemo(
-    () => collectVisibleRows(dirStates, expandedPaths, sort, showHidden, "", 0),
-    [dirStates, expandedPaths, sort, showHidden],
+    () =>
+      collectVisibleRows(
+        dirStates,
+        expandedPaths,
+        sort,
+        showHidden,
+        query,
+        "",
+        0,
+      ),
+    [dirStates, expandedPaths, sort, showHidden, query],
   );
 
   const navigableRows = React.useMemo(
