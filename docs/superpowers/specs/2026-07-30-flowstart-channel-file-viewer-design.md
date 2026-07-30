@@ -144,6 +144,7 @@ desktop/src/features/flowstart-files/
   lib/fileExistenceCache.ts         stat cache backing the clickable path chips
   lib/formatBytes.ts                ← omnigent fileStatusUtils.ts
   useChannelFilesPane.ts            pane-open + active file (module store, panel-only)
+  useIsNarrowChannelContent.ts      reconstructs isSinglePanelView by self-measurement
   ui/FlowstartFilesAuxPane.tsx      the single component ChannelPane renders
   ui/ChannelFilesPanel.tsx          panel chrome            ← omnigent FilesPanel.tsx
   ui/FileTreeNode.tsx               tree row + lazy expand  ← omnigent FolderTree.tsx
@@ -213,20 +214,31 @@ Three review findings shaped this table and are worth recording:
 
 It is replaced by a single call, with the entire body moved into the fork-local
 module (which reproduces the plain `<code>` output byte-for-byte when the text is
-not a bound file):
+not a bound file). **This text is frozen — copy it verbatim:**
 
 ```tsx
       // flowstart-files: inline code may render as a clickable file chip
       return InlineCodeOrFileChip({ children, className, interactive, props });
 ```
 
-That is 2 lines in, 5 out, plus 1 import = **net −2**. The margin matters: Biome
-reflows long JSX, so a props-heavy `<FilePathChip …/>` element would format onto
-5+ lines and break the ratchet. A single function call cannot reflow. This
-technique must be re-verified with `pnpm check:file-sizes` on the actual diff, not
-assumed.
+That is 2 lines in, 5 out, plus 1 import = **net −2** (2010 against a limit of
+2012).
 
-Two things this edit must carry:
+**The line is 79 characters against Biome's default width of 80** (neither
+`desktop/biome.json` nor the root `biome.json` sets `lineWidth`). Verified
+unchanged by `biome format` at this exact indentation. One more character —
+renaming the helper to `InlineCodeOrFilePathChip`, or adding a fifth field such
+as `mediaInset` — reflows it to 5 lines and the file instantly fails the ratchet.
+Re-verify with `pnpm check:file-sizes` on the real diff; never assume.
+
+Three things this edit must carry:
+
+- **No second import is needed from `markdown.tsx`.** The fork-local module gets
+  `INLINE_CODE_CHIP_CLASS` directly from `@/shared/ui/mentionChip.ts:11` and `cn`
+  from `shared/lib/cn.ts:4`, both already `export const`. Do **not** re-export
+  either from `markdown.tsx` — that would spend the −2.
+  `MARKDOWN_COMPONENT_SCHEMA_VERSION` (`:1802`) does **not** need bumping; the
+  node cache is in-memory only, so there is no cross-session staleness.
 
 - **`interactive` must be forwarded and honoured.** `interactive` is in scope
   inside `createMarkdownComponents(interactive, mediaInset)` and is already used
@@ -236,9 +248,18 @@ Two things this edit must carry:
   `UserProfilePanelAgentDetails` (×2). Without the gate, clickable file chips
   would appear in README previews, inbox previews, draft previews and the persona
   catalog. Chips render only when `interactive` is true.
-- **It is a function call, not a component.** `InlineCodeOrFileChip` therefore
-  returns `<PlainInlineCode>` or `<FilePathChip>` — the hook-using work happens
-  inside those child components, never in the called function itself.
+- **It is a plain function, so it must not call hooks — and therefore it cannot
+  decide whether a chip is warranted.** Binding presence is store state, which
+  needs a hook to read. So the function branches *only* on its `interactive`
+  parameter: `false` → `<PlainInlineCode>`; `true` → **always**
+  `<FilePathChip>`, which reads the stores itself and renders plain-or-clickable
+  internally. Putting a `useSyncExternalStore` in the wrapper would cause a
+  hook-order violation the first time `interactive` flips.
+
+  (For the record, hooks *would* be legal here — `MarkdownImage` in the same map
+  calls `useMarkdownRuntime()` at `markdown.tsx:1571`, proving these entries get
+  their own fiber. The function-call form is purely a line-count device, not a
+  correctness requirement.)
 
 **`ChannelPane.tsx`, +3.** `) : null}` at L983 becomes:
 
@@ -248,16 +269,43 @@ Two things this edit must carry:
         )}
 ```
 
-72 characters, so Biome will not reflow it. `FlowstartFilesAuxPane` returns
-`null` when the pane is closed, reads its own state from the module store, and
-derives narrow-viewport mode itself — which is what keeps the prop list at two
-and the edit at +3 (990/1000, 10 lines of headroom).
+77 characters at its real indentation, verified unreflowed by `biome format`.
+`FlowstartFilesAuxPane` returns `null` when the pane is closed and reads its own
+state from the module store, which is what keeps the prop list at two and the
+edit at +3 (990/1000, 10 lines of headroom).
 
 `wrapAux` (`ChannelPane.tsx:543-561`) supplies `canResetWidth`, `onResetWidth`,
 `onResizeStart`, `testId`, `widthPx` to `RightAuxiliaryPane` from state already in
 ChannelPane's scope, so the panel gets resize behaviour and width persistence
 with **no new props threaded from `ChannelScreen` or `AppShell`.** Verified: both
 `ChannelPane` and `ChannelScreenHeader` already have `activeChannel` in scope.
+
+**Why the prop list stays at two — `isSinglePanelView` is reconstructed, not
+passed.** It is computed at `ChannelScreen.tsx:702-708` from three inputs:
+
+```ts
+isNarrowPanelViewport = channelContentWidthPx > 0 &&
+                        channelContentWidthPx < AUXILIARY_PANEL_SINGLE_COLUMN_BREAKPOINT_PX
+isSinglePanelView    = isNarrowPanelViewport &&
+                        activeChannel?.channelType !== "forum" && hasAuxiliaryPanel
+```
+
+`channelContentWidthPx` is a **measured element width**, not a media query, so it
+cannot be re-derived from `useIsAuxiliaryPanelOverlay` (`shared/hooks/use-mobile.tsx:89-95`).
+But all three inputs are recoverable inside our component:
+
+- a fork-local `useIsNarrowChannelContent()` observes our own parent element's
+  width and compares it against the same exported constant
+  (`shared/layout/auxiliaryPanelLayout.ts:3`);
+- `channelType` comes from the `channel` prop we already receive;
+- `hasAuxiliaryPanel` is `true` by construction — we only render when open.
+
+So the reconstruction is exact, not approximate. **Threading it as a third prop
+was measured and rejected:** the 3-prop element is 107 characters, Biome reflows
+it to 5 lines, and the branch becomes +7 → 994/1000 with six lines of headroom —
+the same fragility this section rejects the +6 version for. Two props and a
+self-measuring hook is the only option that keeps both the +3 budget and the
+narrow-viewport commitment made below.
 
 ### Three rules that keep it removable
 
@@ -326,7 +374,24 @@ single store that also held `activeFile`, then selecting a file in the viewer
 would notify and re-render every chip on screen. That is precisely the class of
 interaction lag CLAUDE.md gotcha #7 documents. Chips subscribe only to
 `channelFolderBindings` (+ the existence cache); `activeFile` and pane-open live
-in `useChannelFilesPane`, which only the panel reads.
+in `useChannelFilesPane`, which only the panel reads. The click handler only
+*writes* to the pane store, which needs no subscription.
+
+**The active channel id comes from the router, not from either store.** The chip
+needs it to look up a binding, and putting it in `useChannelFilesPane` would
+re-create the re-render hazard the split exists to remove. There is no upstream
+store to read it from either — `ChannelNavigationContext` exposes only `channels`
+and `nonDmChannelNames` (`shared/context/ChannelNavigationContext.tsx:5-10`), and
+`activeChannelId` exists only as local derived state in `ChannelPane.tsx:185`. So
+`FilePathChip` reads it directly from the route:
+
+```ts
+const { channelId } = useParams({ strict: false });   // @tanstack/react-router
+```
+
+The route is `channels.$channelId.tsx`, and `@tanstack/react-router ^1.168.10` is
+already a dependency (`useAppNavigation.ts:7`). This needs no store at all, and
+`strict: false` makes it safely `undefined` on non-channel routes.
 
 Boundary contract per unit:
 
@@ -401,9 +466,25 @@ const useMock =
 When set, a `MockFileSource` serves an in-memory tree seeded by the spec via
 `page.addInitScript`, and `invoke` is never called — so `e2eBridge.ts`'s
 `Unsupported mocked Tauri command` throw (`:11569`) is never reached. The gate
-mirrors `main.tsx:101` exactly, so the mock cannot activate in a production
-build. This keeps a ~40-line block out of the repo's most merge-hostile file at
-the cost of one fork-local conditional.
+mirrors `main.tsx:100-103` exactly (`build:e2e` runs `vite build --mode e2e`, so
+`MODE === "e2e"` holds), and `__BUZZ_E2E__` and `__FLOWSTART_FILES_MOCK__` are
+independent globals that do not interact. This keeps a ~40-line block out of the
+repo's most merge-hostile file at the cost of one fork-local conditional.
+
+**The cost this dodge carries, stated plainly: e2e never crosses `invoke`, so
+nothing exercises the Rust↔TS serialization boundary.** That is not hypothetical.
+Serde's default is snake_case, so `DirEntryDto`/`FileContentDto` would emit
+`rel_path`, `size_bytes`, `modified_ms`, `content_type` while the TS interfaces
+above use `relPath`, `sizeBytes`, `modifiedMs`, `contentType`. `MockFileSource`
+returns TS-shaped objects, so **every test would pass green while the real app
+returned `undefined` for every field.** Two mandatory guards:
+
+1. `#[serde(rename_all = "camelCase")]` on every DTO. This is the established
+   convention, not an invention — it appears 30 times across
+   `desktop/src-tauri/src/commands/*.rs`.
+2. A Rust unit test asserting the *serialized JSON keys* of each DTO, not just
+   its Rust-side values. This is the only thing standing where the e2e test
+   would otherwise have stood.
 
 ### Tauri commands (`commands/flowstart_files.rs`)
 
@@ -494,6 +575,18 @@ files outranking threads would hide the more central surface.
 resizing the files pane also resizes the thread panel. This follows from reusing
 upstream's width persistence rather than adding our own.
 
+**AnimatePresence keying — do not "fix" it.** `wrapAux` sets a key *inside* the
+element it returns, and `getChildKey = (child) => child.key || ""`
+(`framer-motion/.../AnimatePresence/utils.mjs:3`) only reads the key off the
+element AnimatePresence directly receives — so our child is keyed `""`. This is
+harmless and is already how every existing aux pane behaves: framer-motion 12.40
+emits no duplicate-key warning, and non-motion children exit immediately
+(`PresenceChild.mjs:51-53`), while `RightAuxiliaryPane` is a plain `<aside>`.
+Adding a real key is **not free** — it reflows the element to 5 lines and turns
+the edit into +7. Returning `null` when closed is also safe: the thread's
+`onExitComplete → markExitComplete` still fires because `THREAD_SURFACE_KEY` is
+absent from `presentKeys` regardless.
+
 ### Narrow viewport / single-panel mode
 
 This is real scope, not a footnote. `useSplitAuxiliaryPane = !isSinglePanelView
@@ -501,8 +594,8 @@ This is real scope, not a footnote. `useSplitAuxiliaryPane = !isSinglePanelView
 `<Fragment>` — no width, no chrome — when that is false. Every existing panel
 compensates with `isSinglePanelView` + `layout={"split"|"standalone"}` +
 `transparentChrome` props (`:945-949`, `:964-968`). `ChannelFilesPanel` gets the
-same treatment, deriving the mode itself from the same media hook rather than
-taking it as a prop.
+same treatment, reconstructing `isSinglePanelView` via
+`useIsNarrowChannelContent()` as described above rather than taking it as a prop.
 
 **The toggle button does not exist below the breakpoint.** `ChannelScreen.tsx:770`
 passes `showHeaderContent={!isSinglePanelView}` and `ChannelScreenHeader.tsx:99-101`
@@ -650,6 +743,9 @@ matching `threadViewModePreference.ts`.
 - Component-wise containment: root `/a/proj` must reject `/a/project-secrets`.
 - Root-not-in-allowlist rejection; root re-canonicalization each call.
 - Text truncation at 2 MiB; UTF-8 vs base64 selection; base64 never truncated.
+- **Serialized JSON key names** for every DTO (`relPath`, `sizeBytes`,
+  `modifiedMs`, `contentType`) — the guard that replaces the e2e coverage the
+  mock seam gives up.
 
 Run with `cargo test --manifest-path desktop/src-tauri/Cargo.toml` — the root
 workspace excludes the Tauri crate.
@@ -657,9 +753,13 @@ workspace excludes the Tauri crate.
 **Playwright e2e** (`desktop/tests/e2e/flowstart-files.spec.ts`, registered in the
 `smoke` project): unbound empty state, bound folder listing, opening a text file,
 and a chip opening the viewer. Uses the fork-local `MockFileSource`, seeded via
-`page.addInitScript` — which must run **before** `installMockBridge(page)`, per
-CLAUDE.md. `waitForAnimations(page)` before any screenshot. Build with
-`pnpm test:e2e:smoke`, never a plain `pnpm run build`.
+`page.addInitScript`. Registration order relative to `installMockBridge(page)`
+does **not** matter for our global: `installBridge` (`tests/helpers/bridge.ts`)
+only registers init scripts and never navigates, so all of them run before the
+app bundle either way. (CLAUDE.md's "addInitScript before installMockBridge" rule
+concerns localStorage-vs-React-mount, a different problem.) `waitForAnimations(page)`
+before any screenshot. Build with `pnpm test:e2e:smoke`, never a plain
+`pnpm run build`.
 
 **Untested-by-design paths:** DM and forum channels work mechanically (both route
 through `ChannelPane`) but are not covered by the spec's e2e cases.
