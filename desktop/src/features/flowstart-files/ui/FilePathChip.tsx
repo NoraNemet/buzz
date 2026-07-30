@@ -8,6 +8,7 @@ import { resolveChipPath } from "@/features/flowstart-files/lib/pathResolution";
 import type { InlineCodeSpanProps } from "@/features/flowstart-files/ui/InlineCodeOrFileChip";
 import { PlainInlineCode } from "@/features/flowstart-files/ui/InlineCodeOrFileChip";
 import { openFileInPane } from "@/features/flowstart-files/useChannelFilesPane";
+import { cn } from "@/shared/lib/cn";
 import { getReactNodeText } from "@/shared/ui/markdown/utils";
 
 /**
@@ -44,13 +45,22 @@ export function FilePathChip({
 
   return (
     <button
-      className="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+      aria-label={`Open ${decision.relPath}`}
       data-testid="flowstart-file-chip"
       onClick={() => openFileInPane(decision.channelId, decision.relPath)}
       title={decision.relPath}
       type="button"
     >
-      <PlainInlineCode className={className} props={props}>
+      {/* The affordance classes go on the `<code>`, not this button: */}
+      {/* `.inline-code-chip` is `display: inline-flex`, an atomic inline */}
+      {/* box that does not pick up decoration drawn by an ancestor. */}
+      <PlainInlineCode
+        className={cn(
+          className,
+          "underline decoration-dotted underline-offset-2 hover:decoration-solid",
+        )}
+        props={props}
+      >
         {children}
       </PlainInlineCode>
     </button>
