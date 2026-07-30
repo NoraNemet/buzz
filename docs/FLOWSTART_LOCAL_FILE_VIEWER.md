@@ -55,12 +55,14 @@ entire fork surface, forever, regardless of how many files get touched in the
 future:
 
 ```bash
-grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/playwright.config.ts
+grep -rn "flowstart-files" desktop/src desktop/src-tauri desktop/tests/e2e desktop/playwright.config.ts
 ```
 
 If a future change to this feature doesn't show up in that grep, something
 was done wrong — either the marker comment was skipped, or the import used a
-path alias that hides the string.
+path alias that hides the string. (`desktop/tests/e2e` has to be listed
+explicitly here — it's outside `desktop/src` and `desktop/src-tauri`, and
+this is the only one of this feature's own paths that falls outside both.)
 
 ## The seven-file upstream touchpoint inventory
 
@@ -127,6 +129,21 @@ line without removing one elsewhere fails `pnpm check:file-sizes` in CI. (A
 future `git merge main` or rebase that advances the merge-base could move
 this ceiling — for better or worse — since `baseLines` is re-measured against
 the new merge-base each time the check runs.)
+
+There is a second, subtler constraint on top of the line count: the dispatch
+call itself, at `markdown.tsx:1533-1536`, sits at 79 of Biome's 80 columns —
+see the comment right there in the source. An edit that keeps the line
+*count* identical (renaming the helper, renaming a destructured field to
+something longer, adding an argument) can still push that one line past 80
+columns; Biome then reflows it onto multiple lines, silently consuming the
+one line of headroom above. Watch both constraints, not just the line count.
+
+(The reproduction command above approximates but does not exactly match what
+`pnpm check:file-sizes` computes: `scripts/check-file-sizes-core.mjs:48-53`
+actually diffs against `git merge-base origin/main HEAD` locally, and against
+`HEAD^1` — not a merge-base at all — when `GITHUB_ACTIONS === "true"`. Using
+`git merge-base main flowstart-files` is close enough for a quick check but
+is not a guaranteed match to what CI runs.)
 
 `ChannelPane.tsx`'s merge-base size (987) was still under the stock cap
 (1000), so its ceiling is the ordinary 1000, not a ratcheted one — it has 10
@@ -219,8 +236,9 @@ git commit -s
 ```
 
 After running this, `grep -rn "flowstart-files" desktop/src desktop/src-tauri
-desktop/playwright.config.ts` (the enumeration command above) must return
-nothing. If it returns anything, the removal is incomplete.
+desktop/tests/e2e desktop/playwright.config.ts` (the enumeration command
+above) must return nothing. If it returns anything, the removal is
+incomplete.
 
 ## Testing
 
