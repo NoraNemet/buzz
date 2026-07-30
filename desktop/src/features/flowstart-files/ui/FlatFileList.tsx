@@ -1,0 +1,133 @@
+import { useQuery } from "@tanstack/react-query";
+import * as React from "react";
+
+import type { FolderBinding } from "@/features/flowstart-files/lib/channelFolderBindings";
+import { getFileSource } from "@/features/flowstart-files/lib/fileSource";
+import {
+  buildFlatFileRows,
+  filterDirEntries,
+} from "@/features/flowstart-files/lib/fileSorting";
+import {
+  type DirEntry,
+  type FileSource,
+  rootKeyOf,
+} from "@/features/flowstart-files/lib/fileSourceTypes";
+import { useFilesPanePreferences } from "@/features/flowstart-files/lib/filesPanePreferences";
+import { FileRow } from "@/features/flowstart-files/ui/FileRow";
+
+export type FlatFileListProps = {
+  binding: FolderBinding;
+  onSelect: (relPath: string) => void;
+  selectedPath: string | null;
+};
+
+const ENTRY_CAP = 2000;
+
+type FlatListing = {
+  entries: DirEntry[];
+  truncated: boolean;
+};
+
+/**
+ * Every file under `binding`, gathered by walking directories breadth-first.
+ *
+ * Only files count toward `cap` and land in the result — a directory carries
+ * no content of its own in a flat view, and counting it would let a folder
+ * full of empty subdirectories crowd out real files before the cap even sees
+ * them. `showHidden` is applied *during* the walk, not just at render, so a
+ * dotfile-heavy tree (`.git`, a cache dir, …) can't burn the whole budget on
+ * entries nobody will see.
+ */
+async function collectFiles(
+  source: FileSource,
+  binding: FolderBinding,
+  showHidden: boolean,
+  cap: number,
+): Promise<FlatListing> {
+  const collected: DirEntry[] = [];
+  const queue: string[] = [""];
+
+  // `<=`, not `<`: landing on exactly `cap` files doesn't yet tell us whether
+  // there's more beyond the boundary, and understating truncation is worse
+  // than one extra directory read — see the module doc comment.
+  while (queue.length > 0 && collected.length <= cap) {
+    // Non-null: the loop guard just confirmed queue.length > 0.
+    const relPath = queue.shift() as string;
+    const children = await source.listDir(binding, relPath);
+    const visible = filterDirEntries(children, { query: "", showHidden });
+
+    for (const child of visible) {
+      if (child.kind === "dir") {
+        queue.push(child.relPath);
+        continue;
+      }
+      collected.push(child);
+      if (collected.length > cap) break;
+    }
+  }
+
+  const truncated = collected.length > cap;
+  return {
+    entries: truncated ? collected.slice(0, cap) : collected,
+    truncated,
+  };
+}
+
+/**
+ * Flat, recursively-collected file listing — the alternative view to
+ * `FileTree` for a folder whose structure isn't worth a hierarchy.
+ *
+ * Same props as `FileTree` so the pane can swap between the two views without
+ * a prop-shape change. Rows show the full `relPath` rather than the bare
+ * name, since without indentation a filename alone gives no sense of where
+ * the file lives.
+ */
+export function FlatFileList({
+  binding,
+  onSelect,
+  selectedPath,
+}: FlatFileListProps): React.ReactElement {
+  const { showHidden, sort } = useFilesPanePreferences();
+  const rootKey = rootKeyOf(binding);
+
+  const query = useQuery({
+    queryFn: () =>
+      collectFiles(getFileSource(), binding, showHidden, ENTRY_CAP),
+    queryKey: ["flowstart-files", "flat", rootKey, showHidden],
+  });
+
+  const rows = React.useMemo(
+    () => (query.data ? buildFlatFileRows(query.data.entries, sort) : []),
+    [query.data, sort],
+  );
+
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: role+data-testid stay on one element for the e2e suite; loading/error/footer rows aren't list items, so a real <ul> can't hold them.
+    <div data-testid="flowstart-files-list" role="list">
+      {query.isLoading && (
+        <p className="px-2 py-1 text-2xs text-muted-foreground">Loading…</p>
+      )}
+      {query.isError && (
+        <p className="px-2 py-1 text-2xs text-destructive">
+          Failed to load:{" "}
+          {query.error instanceof Error ? query.error.message : "Unknown error"}
+        </p>
+      )}
+      {rows.map((entry) => (
+        // biome-ignore lint/a11y/useSemanticElements: parent is a role="list" div, not a real <ul> — see comment above.
+        <div key={entry.relPath} role="listitem">
+          <FileRow
+            entry={entry}
+            onActivate={() => onSelect(entry.relPath)}
+            selected={entry.relPath === selectedPath}
+          />
+        </div>
+      ))}
+      {query.data?.truncated && (
+        <p className="px-2 py-1 text-2xs text-muted-foreground">
+          Showing first 2000 files
+        </p>
+      )}
+    </div>
+  );
+}

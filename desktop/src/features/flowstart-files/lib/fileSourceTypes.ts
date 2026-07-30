@@ -97,3 +97,16 @@ export function requireLocalRoot(binding: FolderBinding): string {
   if (binding.kind !== "local") throw new UnsupportedBindingError(binding.kind);
   return binding.path;
 }
+
+/**
+ * Stable, unique key for a binding's root.
+ *
+ * Used as the shared prefix of every React Query key for listings and file
+ * reads, so two different bound folders never collide in the cache and a
+ * rebind to a new folder never serves stale data from the old one.
+ */
+export function rootKeyOf(binding: FolderBinding): string {
+  return binding.kind === "local"
+    ? binding.path
+    : `${binding.host}:${binding.path}`;
+}
