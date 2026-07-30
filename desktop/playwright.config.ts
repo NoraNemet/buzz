@@ -127,6 +127,8 @@ export default defineConfig({
         "**/harness-management.spec.ts",
         "**/harness-catalog-screenshots.spec.ts",
         "**/inline-custom-harness.spec.ts",
+        // flowstart-files: fork-local channel file viewer
+        "**/flowstart-files.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

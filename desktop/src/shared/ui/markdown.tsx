@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import { requestOpenSnapshotImport } from "@/features/agents/openSnapshotImportFromUrlEvent";
+import { InlineCodeOrFileChip } from "@/features/flowstart-files/ui/InlineCodeOrFileChip";
 import {
   parseMessageLink,
   resolveMessageLinkRenderTarget,
@@ -39,7 +40,6 @@ import {
   selectProseOrNudge,
 } from "@/shared/lib/computeConfigNudge";
 import {
-  INLINE_CODE_CHIP_CLASS,
   MENTION_CHIP_BASE_CLASSES,
   MENTION_CHIP_HOVER_CLASSES,
   MENTION_CHIP_PREFIX_CLASS,
@@ -1530,11 +1530,10 @@ function createMarkdownComponents(
         );
       }
 
-      return (
-        <code {...props} className={cn(INLINE_CODE_CHIP_CLASS, className)}>
-          {children}
-        </code>
-      );
+      // flowstart-files: inline code may render as a clickable file chip.
+      // The call is 79 of Biome's 80 columns: rename the helper, add an
+      // argument, or re-indent it and it reflows, tripping the size guard.
+      return InlineCodeOrFileChip({ children, className, interactive, props });
     },
     h1: ({ children }) => (
       <h1 className="text-xl font-semibold leading-8 tracking-tight">

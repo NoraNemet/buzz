@@ -895,6 +895,12 @@ pub fn run() {
             archive::read_unindexed_observer_rows,
             is_auto_update_supported,
             set_window_vibrancy,
+            // flowstart-files: fork-local sandboxed filesystem commands
+            flowstart_pick_folder,
+            flowstart_forget_root,
+            flowstart_list_dir,
+            flowstart_read_file,
+            flowstart_stat,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
