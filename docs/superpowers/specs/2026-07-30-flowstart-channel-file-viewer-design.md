@@ -290,22 +290,39 @@ isSinglePanelView    = isNarrowPanelViewport &&
                         activeChannel?.channelType !== "forum" && hasAuxiliaryPanel
 ```
 
-`channelContentWidthPx` is a **measured element width**, not a media query, so it
-cannot be re-derived from `useIsAuxiliaryPanelOverlay` (`shared/hooks/use-mobile.tsx:89-95`).
-But all three inputs are recoverable inside our component:
+**Corrected during implementation.** An earlier revision of this section claimed
+`hasAuxiliaryPanel` is "`true` by construction — we only render when open," and
+concluded the pane should reconstruct `isSinglePanelView` by measuring its own
+width. Both halves were wrong, and the record is kept here because the mistake is
+instructive.
 
-- a fork-local `useIsNarrowChannelContent()` observes our own parent element's
-  width and compares it against the same exported constant
-  (`shared/layout/auxiliaryPanelLayout.ts:3`);
-- `channelType` comes from the `channel` prop we already receive;
-- `hasAuxiliaryPanel` is `true` by construction — we only render when open.
+`hasAuxiliaryPanel` (`ChannelScreen.tsx:687-692`) is `Boolean(thread || agent
+session || profile || channel management)`. **The files pane is not one of its
+terms**, and the pane is spliced in as the *terminal* branch of `ChannelPane`'s
+ternary — so it renders only when every one of those terms is falsy. The value is
+therefore `false` by construction, exactly inverted from the claim. Upstream
+always passes `isSinglePanelView === false` while this pane renders, and
+`useSplitAuxiliaryPane` (`ChannelPane.tsx:509`) collapses to `!isOverlay` — a
+**window** media query, not the element measurement the section assumed.
 
-So the reconstruction is exact, not approximate. **Threading it as a third prop
-was measured and rejected:** the 3-prop element is 107 characters, Biome reflows
-it to 5 lines, and the branch becomes +7 → 994/1000 with six lines of headroom —
-the same fragility this section rejects the +6 version for. Two props and a
-self-measuring hook is the only option that keeps both the +3 budget and the
-narrow-viewport commitment made below.
+Measuring an element therefore disagreed with upstream for any window ≥ 600px
+whose channel content measured under 600px (a 900px window with the sidebar
+expanded is ~520px). In that band the pane rendered standalone chrome inside a
+real `RightAuxiliaryPane`: a doubled 1px seam, header padding out of step with
+every sibling panel, and Escape closing a pane docked side-by-side.
+
+What the pane actually does is read `useIsThreadPanelOverlay()`
+(`shared/hooks/use-mobile.tsx:89-95`) — the same hook feeding `ChannelPane`'s own
+`isOverlay` — and derive `isSplit = !isOverlay` through a pure
+`resolveFilesPaneLayout({ isOverlay, channelType })`. That is strictly more
+accurate than any measurement, because it reads the variable `wrapAux` branches
+on rather than re-deriving a proxy for it, and it needs no `ResizeObserver`.
+
+The two-prop budget is unaffected: the correction *removes* a hook rather than
+adding a prop. **Threading `isSinglePanelView` as a third prop was measured and
+rejected:** the 3-prop element is 107 characters, Biome reflows it to 5 lines, and
+the branch becomes +7 → 994/1000 with six lines of headroom — the same fragility
+this section rejects the +6 version for.
 
 ### Three rules that keep it removable
 
