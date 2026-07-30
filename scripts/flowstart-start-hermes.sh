@@ -16,10 +16,16 @@ hermes_acp="/Users/zsoltbaracsy/Coding/hermes-agent/.venv/bin/hermes-acp"
 
 # The config contains only the Buzz agent identity and owner gate; it is local,
 # owner-readable, and never committed into the Buzz checkout.
+set -a
 # shellcheck disable=SC1090
 source "$config_file"
+set +a
 : "${BUZZ_PRIVATE_KEY:?BUZZ_PRIVATE_KEY is required}"
 : "${BUZZ_AGENT_OWNER:?BUZZ_AGENT_OWNER is required for owner-only replies}"
+if [[ "$BUZZ_AGENT_OWNER" == "__SET_"* ]]; then
+  echo "Set BUZZ_AGENT_OWNER in $config_file to your Buzz Desktop public key." >&2
+  exit 6
+fi
 
 export BUZZ_RELAY_URL="${BUZZ_RELAY_URL:-ws://localhost:3000}"
 export BUZZ_ACP_AGENT_COMMAND="$hermes_acp"
