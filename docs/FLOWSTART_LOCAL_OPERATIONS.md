@@ -12,8 +12,11 @@ This checkout deliberately separates upstream Buzz from Flowstart-only setup.
 Use this update sequence only from a clean `flowstart-local` branch:
 
 ```bash
-./scripts/flowstart-upgrade.sh
+# Update the source and re-install the customized local Desktop app.
+./scripts/flowstart-upgrade.sh --build-desktop
 ```
+
+`--build-desktop` preserves Buzz data and identity, but rebuilds the native app so the installed GUI contains Flowstart-local changes (including the Hermes-first onboarding option). Use `./scripts/flowstart-upgrade.sh` without the flag only when you intentionally want to update the source checkout without replacing the running Desktop app.
 
 The script fetches `origin/main` and rebases `flowstart-local` on it. If a conflict occurs, resolve it on `flowstart-local`, verify the change, then continue with `git rebase --continue`; `git rebase --abort` returns to the pre-upgrade local state.
 
