@@ -133,6 +133,8 @@ export default defineConfig({
         "**/harness-catalog-screenshots.spec.ts",
         "**/inline-custom-harness.spec.ts",
         "**/huddle-transcription.spec.ts",
+        // flowstart-files: fork-local channel file viewer
+        "**/flowstart-files.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

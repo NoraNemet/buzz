@@ -940,6 +940,12 @@ pub fn run() {
             tray_menu::take_tray_actions,
             #[cfg(target_os = "macos")]
             tray_menu::update_tray_agent_activity,
+            // flowstart-files: fork-local sandboxed filesystem commands
+            flowstart_pick_folder,
+            flowstart_forget_root,
+            flowstart_list_dir,
+            flowstart_read_file,
+            flowstart_stat,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

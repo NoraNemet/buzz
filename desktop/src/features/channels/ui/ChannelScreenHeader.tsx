@@ -1,6 +1,7 @@
 import { LogIn } from "lucide-react";
 import type * as React from "react";
 
+import { FlowstartFilesHeaderActions } from "@/features/flowstart-files/ui/FlowstartFilesHeaderActions";
 import { ChatHeader } from "@/features/chat/ui/ChatHeader";
 import type { EphemeralChannelDisplay } from "@/features/channels/lib/ephemeralChannel";
 import type { ActiveDmHeaderParticipant } from "@/features/channels/useActiveChannelHeader";
@@ -34,6 +35,8 @@ type ChannelScreenHeaderProps = {
   activeDmPresenceStatus: PresenceStatus | null;
   chromeWrapperRef?: React.Ref<HTMLDivElement>;
   currentPubkey?: string;
+  // flowstart-files: another auxiliary panel owns the right column
+  hasAuxiliaryPanel?: boolean;
   isAddBotOpen?: boolean;
   isJoining?: boolean;
   showHeaderContent?: boolean;
@@ -54,6 +57,7 @@ export function ChannelScreenHeader({
   activeDmPresenceStatus,
   chromeWrapperRef,
   currentPubkey,
+  hasAuxiliaryPanel = false,
   isAddBotOpen,
   isJoining = false,
   onAddBotOpenChange,
@@ -106,7 +110,15 @@ export function ChannelScreenHeader({
     <ChatHeader
       belowSystemChrome
       chromeWrapperRef={chromeWrapperRef}
-      actions={actions}
+      // flowstart-files: files-pane toggle sits beside the channel actions
+      actions={
+        <FlowstartFilesHeaderActions
+          channel={activeChannel}
+          hasAuxiliaryPanel={hasAuxiliaryPanel}
+        >
+          {actions}
+        </FlowstartFilesHeaderActions>
+      }
       channelType={activeChannel?.channelType}
       description={getChannelDescription(activeChannel)}
       leadingContent={

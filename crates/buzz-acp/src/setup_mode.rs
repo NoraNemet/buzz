@@ -115,6 +115,9 @@ pub(crate) enum RequirementPayload {
     },
     /// Git for Windows is missing; open Agent runtimes for the installation guide.
     GitBash,
+    /// A configured harness executable is not currently discoverable on PATH.
+    /// This is emitted by Desktop readiness checks for a generic ACP runtime.
+    MissingBinary { command: String },
 }
 
 impl RequirementPayload {
@@ -189,6 +192,10 @@ impl RequirementPayload {
             RequirementPayload::GitBash => {
                 "install Git for Windows (open Agent runtimes in Settings to diagnose)".to_string()
             }
+            RequirementPayload::MissingBinary { command } => format!(
+                "make `{}` available on PATH (open Agent runtimes in Settings to diagnose)",
+                command
+            ),
         }
     }
 }
@@ -696,6 +703,18 @@ mod tests {
         assert!(matches!(
             payload.requirements.as_slice(),
             [RequirementPayload::GitBash]
+        ));
+    }
+
+    #[test]
+    fn setup_payload_deserializes_missing_binary_requirement() {
+        let payload: SetupPayload = serde_json::from_str(
+            r#"{"agent_name":"BizDev","agent_pubkey":"test","requirements":[{"surface":"missing_binary","command":"hermes-acp"}]}"#,
+        )
+        .expect("desktop missing_binary setup payload must remain ACP-compatible");
+        assert!(matches!(
+            payload.requirements.as_slice(),
+            [RequirementPayload::MissingBinary { command }] if command == "hermes-acp"
         ));
     }
 

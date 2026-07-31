@@ -12,7 +12,8 @@ function runtime(id, availability, status) {
   return { id, availability, authStatus: { status } };
 }
 
-test("all bundled harnesses are visible in onboarding", () => {
+test("Hermes and bundled harnesses are visible in onboarding", () => {
+  assert.equal(runtimeIsVisibleInOnboarding("hermes"), true);
   assert.equal(runtimeIsVisibleInOnboarding("claude"), true);
   assert.equal(runtimeIsVisibleInOnboarding("codex"), true);
   assert.equal(runtimeIsVisibleInOnboarding("goose"), true);
@@ -26,11 +27,12 @@ test("visible onboarding runtimes use the product order", () => {
     runtime("codex", "available", "logged_in"),
     runtime("goose", "available", "not_applicable"),
     runtime("claude", "available", "logged_in"),
+    runtime("hermes", "available", "not_applicable"),
   ];
 
   assert.deepEqual(
     getVisibleOnboardingRuntimes(runtimes).map(({ id }) => id),
-    ["claude", "codex", "goose", "buzz-agent"],
+    ["hermes", "claude", "codex", "goose", "buzz-agent"],
   );
 });
 

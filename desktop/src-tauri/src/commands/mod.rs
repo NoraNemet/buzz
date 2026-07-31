@@ -18,6 +18,8 @@ mod clipboard;
 mod dms;
 mod engrams;
 mod export_util;
+// flowstart-files: fork-local sandboxed filesystem commands
+mod flowstart_files;
 mod global_agent_config;
 mod identity;
 mod identity_archive;
@@ -77,6 +79,8 @@ pub use channels::*;
 pub use clipboard::*;
 pub use dms::*;
 pub use engrams::*;
+// flowstart-files: fork-local sandboxed filesystem commands
+pub use flowstart_files::*;
 pub use global_agent_config::*;
 pub use identity::*;
 pub use identity_archive::*;
